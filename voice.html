@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Голосовое сообщение — Lumière</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    .voice-page {
+      min-height: 100vh;
+      background: linear-gradient(135deg, #2c2416 0%, #4a3520 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem;
+    }
+    .voice-card {
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(200,145,58,0.2);
+      border-radius: 12px;
+      padding: 3rem 2.5rem;
+      max-width: 520px;
+      width: 100%;
+      text-align: center;
+    }
+    .voice-card h1 {
+      color: #fff;
+      font-size: 1.8rem;
+      font-weight: normal;
+      margin-bottom: 0.5rem;
+    }
+    .voice-card .sub {
+      color: rgba(255,255,255,0.45);
+      font-family: sans-serif;
+      font-size: 0.9rem;
+      margin-bottom: 2.5rem;
+    }
+    .record-btn {
+      width: 100px;
+      height: 100px;
+      border-radius: 50%;
+      border: 3px solid var(--gold, #c8913a);
+      background: transparent;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s;
+      margin-bottom: 1.2rem;
+    }
+    .record-btn:hover { background: rgba(200,145,58,0.1); }
+    .record-btn.recording {
+      background: rgba(200,50,50,0.2);
+      border-color: #e05555;
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(220,60,60,0.4); }
+      50% { box-shadow: 0 0 0 16px rgba(220,60,60,0); }
+    }
+    .mic-icon { font-size: 2.2rem; }
+    .record-btn.recording .mic-icon::before { content: '⏹'; }
+    .record-label {
+      display: block;
+      color: rgba(255,255,255,0.6);
+      font-family: sans-serif;
+      font-size: 0.85rem;
+      margin-bottom: 2rem;
+    }
+    .timer {
+      color: #e05555;
+      font-family: sans-serif;
+      font-size: 1rem;
+      min-height: 1.4rem;
+      margin-bottom: 1rem;
+    }
+    .status {
+      color: rgba(255,255,255,0.5);
+      font-family: sans-serif;
+      font-size: 0.88rem;
+      min-height: 1.4rem;
+      margin-bottom: 1.5rem;
+    }
+    .status.loading { color: var(--gold, #c8913a); }
+    .status.error { color: #e07070; }
+    .result-box {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(200,145,58,0.25);
+      border-radius: 8px;
+      padding: 1.2rem 1.5rem;
+      color: #fff;
+      font-family: sans-serif;
+      font-size: 0.95rem;
+      line-height: 1.7;
+      text-align: left;
+      display: none;
+      margin-bottom: 1.5rem;
+      word-break: break-word;
+    }
+    .result-box.visible { display: block; }
+    .copy-btn {
+      background: transparent;
+      border: 1px solid rgba(200,145,58,0.4);
+      color: rgba(255,255,255,0.6);
+      padding: 0.5rem 1.2rem;
+      border-radius: 4px;
+      font-family: sans-serif;
+      font-size: 0.8rem;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: none;
+    }
+    .copy-btn.visible { display: inline-block; }
+    .copy-btn:hover { border-color: var(--gold, #c8913a); color: #fff; }
+    .back-link {
+      display: block;
+      margin-top: 2rem;
+      color: rgba(255,255,255,0.3);
+      font-family: sans-serif;
+      font-size: 0.8rem;
+      text-decoration: none;
+      transition: color 0.2s;
+    }
+    .back-link:hover { color: rgba(255,255,255,0.6); }
+  </style>
+</head>
+<body>
+  <div class="voice-page">
+    <div class="voice-card">
+      <h1>Голосовое сообщение</h1>
+      <p class="sub">Нажми на кнопку, запиши — получи текст</p>
+
+      <button class="record-btn" id="recordBtn" onclick="toggleRecording()">
+        <span class="mic-icon">🎙</span>
+      </button>
+      <span class="record-label" id="recordLabel">Нажми, чтобы начать запись</span>
+
+      <div class="timer" id="timer"></div>
+      <div class="status" id="status"></div>
+
+      <div class="result-box" id="resultBox"></div>
+      <button class="copy-btn" id="copyBtn" onclick="copyText()">Скопировать текст</button>
+
+      <a href="index.html" class="back-link">← Вернуться на сайт</a>
+    </div>
+  </div>
+
+  <script>
+    const API_KEY = '8a7259762a2f455fb9878ff432dfca2a';
+
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let isRecording = false;
+    let timerInterval = null;
+    let seconds = 0;
+
+    const recordBtn = document.getElementById('recordBtn');
+    const recordLabel = document.getElementById('recordLabel');
+    const timerEl = document.getElementById('timer');
+    const statusEl = document.getElementById('status');
+    const resultBox = document.getElementById('resultBox');
+    const copyBtn = document.getElementById('copyBtn');
+
+    function setStatus(msg, type = '') {
+      statusEl.textContent = msg;
+      statusEl.className = 'status ' + type;
+    }
+
+    function formatTime(s) {
+      const m = Math.floor(s / 60).toString().padStart(2, '0');
+      const ss = (s % 60).toString().padStart(2, '0');
+      return m + ':' + ss;
+    }
+
+    async function toggleRecording() {
+      if (!isRecording) {
+        await startRecording();
+      } else {
+        stopRecording();
+      }
+    }
+
+    async function startRecording() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaRecorder = new MediaRecorder(stream);
+        audioChunks = [];
+
+        mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+        mediaRecorder.onstop = () => {
+          stream.getTracks().forEach(t => t.stop());
+          const blob = new Blob(audioChunks, { type: 'audio/webm' });
+          transcribe(blob);
+        };
+
+        mediaRecorder.start();
+        isRecording = true;
+        seconds = 0;
+        recordBtn.classList.add('recording');
+        recordLabel.textContent = 'Идёт запись... Нажми, чтобы остановить';
+        timerEl.textContent = '00:00';
+        timerInterval = setInterval(() => {
+          seconds++;
+          timerEl.textContent = formatTime(seconds);
+        }, 1000);
+        resultBox.classList.remove('visible');
+        copyBtn.classList.remove('visible');
+        setStatus('');
+      } catch (e) {
+        setStatus('Нет доступа к микрофону', 'error');
+      }
+    }
+
+    function stopRecording() {
+      if (mediaRecorder) mediaRecorder.stop();
+      isRecording = false;
+      clearInterval(timerInterval);
+      recordBtn.classList.remove('recording');
+      recordLabel.textContent = 'Нажми, чтобы начать запись';
+      timerEl.textContent = '';
+      setStatus('Загружаю запись...', 'loading');
+    }
+
+    async function transcribe(blob) {
+      try {
+        // 1. Загружаем аудио
+        const uploadRes = await fetch('https://api.assemblyai.com/v2/upload', {
+          method: 'POST',
+          headers: { authorization: API_KEY },
+          body: blob,
+        });
+        if (!uploadRes.ok) throw new Error('Ошибка загрузки аудио');
+        const { upload_url } = await uploadRes.json();
+
+        // 2. Создаём задачу на расшифровку
+        setStatus('Расшифровываю...', 'loading');
+        const transcriptRes = await fetch('https://api.assemblyai.com/v2/transcript', {
+          method: 'POST',
+          headers: { authorization: API_KEY, 'content-type': 'application/json' },
+          body: JSON.stringify({ audio_url: upload_url, language_detection: true }),
+        });
+        if (!transcriptRes.ok) throw new Error('Ошибка создания задачи');
+        const { id } = await transcriptRes.json();
+
+        // 3. Ждём результата
+        await pollResult(id);
+      } catch (e) {
+        setStatus('Ошибка: ' + e.message, 'error');
+      }
+    }
+
+    async function pollResult(id) {
+      while (true) {
+        await new Promise(r => setTimeout(r, 2000));
+        const res = await fetch('https://api.assemblyai.com/v2/transcript/' + id, {
+          headers: { authorization: API_KEY },
+        });
+        const data = await res.json();
+
+        if (data.status === 'completed') {
+          setStatus('Готово!');
+          resultBox.textContent = data.text || '(пустая запись)';
+          resultBox.classList.add('visible');
+          copyBtn.classList.add('visible');
+          return;
+        } else if (data.status === 'error') {
+          setStatus('Ошибка расшифровки: ' + data.error, 'error');
+          return;
+        }
+      }
+    }
+
+    function copyText() {
+      navigator.clipboard.writeText(resultBox.textContent).then(() => {
+        copyBtn.textContent = 'Скопировано ✓';
+        setTimeout(() => { copyBtn.textContent = 'Скопировать текст'; }, 2000);
+      });
+    }
+  </script>
+</body>
+</html>
